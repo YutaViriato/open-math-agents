@@ -1,220 +1,125 @@
 import OMAStatements.S_oeis_a166872
-import Mathlib
 
-/-!
-# OEIS A166872: the values occurring exactly three times have the conjectured generating function
+-- OEIS A166872: values occurring exactly three times have the conjectured g.f.
+-- Credit: @Squee451 (original proof).
 
-Credit: @Squee451. The proof was found with Claude (claude-fable-5-2) and Codex; the Lean text was
-written by Codex.
+open OMA.S_oeis_a166872 PowerSeries
 
-Outline. (1) For n >= 1 and k >= 0: a(n) >= k iff n >= L(k) := 2k + ceil(sqrt(16k+1)) (rewrite as n + 4 - 2k
->= sqrt(17 + 8n) and square; the negative branch is excluded). (2) So a(n) = k exactly for L(k) <= n
-< L(k+1), and the multiplicity of k is 2 + (number of integers m >= 1 with 16k+1 <= m^2 < 16k+17).
-(3) That number is 4, 1, 1, 2 for k = 0, 1, 2, 3 (m = 1..4; 5; 6; 7, 8), and for m >= 9 consecutive
-squares differ by at least 19, so each k >= 4 gets at most one m. Hence the k with multiplicity 3
-are 1, 2 and floor((m^2-1)/16) for m >= 9: b(0) = 1, b(1) = 2, b(j) = floor(((j+7)^2 - 1)/16) for j
->= 2, strictly increasing. (4) b(j+8) - b(j) = j + 11 for j >= 2, so with Q = (1-x)^2 (1-x^8) the
-coefficient of x^j in Q*B vanishes for j >= 12, and the first twelve coefficients, from b = 1, 2, 5,
-6, 7, 8, 10, 12, 14, 15, 18, 20, are 1, 0, 2, -2, 0, 0, 1, 0, -1, -1, 0, 1.
--/
-
-open OMA.S_oeis_a166872
-
-namespace OMA.A166872Proof
-
-def s (k : ℕ) : ℕ := Nat.sqrt (16 * k)
-def L (k : ℕ) : ℕ := 2 * k + s k + 1
-
-lemma s_sq (k : ℕ) : s k ^ 2 ≤ 16 * k := Nat.sqrt_le' _
-lemma s_sq_next (k : ℕ) : 16 * k < (s k + 1) ^ 2 := Nat.lt_succ_sqrt' _
-lemma s_mono : Monotone s := fun _ _ h => Nat.sqrt_le_sqrt (by omega)
-
-lemma floor_threshold (n k : ℕ) (hn : 1 ≤ n) :
-    (k : ℤ) ≤ a n ↔ L k ≤ n := by
-  rw [a, Int.le_floor]
-  simp only [Int.cast_natCast]
-  have hr := Real.sq_sqrt (show (0 : ℝ) ≤ 17 / 4 + 2 * n by positivity)
-  have hp := Real.sqrt_nonneg (17 / 4 + 2 * (n : ℝ))
-  have hn' : (1 : ℝ) ≤ n := by exact_mod_cast hn
-  have hk' : (0 : ℝ) ≤ k := by positivity
-  have hs : (s k : ℝ) ^ 2 ≤ 16 * k := by exact_mod_cast s_sq k
-  have ht : 16 * (k : ℝ) < (s k + 1) ^ 2 := by exact_mod_cast s_sq_next k
-  have hz : (0 : ℝ) ≤ s k := by positivity
-  constructor
-  · intro h
-    have hbase : 2 * (k : ℝ) ≤ n := by nlinarith
-    have hsq : 16 * (k : ℝ) + 1 ≤ ((n : ℝ) - 2 * k) ^ 2 := by nlinarith
-    have : (s k : ℝ) < n - 2 * k := by nlinarith
-    have : s k + 2 * k < n := by exact_mod_cast (show (s k : ℝ) + 2 * k < n by linarith)
-    unfold L
-    omega
-  · intro h
-    have hbound : (2 * k + s k + 1 : ℝ) ≤ n := by exact_mod_cast h
-    have hsq : 16 * (k : ℝ) + 1 ≤ ((n : ℝ) - 2 * k) ^ 2 := by
-      have ht' : 16 * k + 1 ≤ (s k + 1) ^ 2 := by have := s_sq_next k; omega
-      have ht'' : 16 * (k : ℝ) + 1 ≤ (s k + 1) ^ 2 := by exact_mod_cast ht'
-      nlinarith
-    by_contra hc
-    have : (n : ℝ) / 2 + 2 - k < Real.sqrt (17 / 4 + 2 * (n : ℝ)) := by linarith
-    nlinarith
-
-lemma value_interval (n k : ℕ) :
-    (1 ≤ n ∧ a n = (k : ℤ)) ↔ L k ≤ n ∧ n < L (k + 1) := by
-  constructor
-  · rintro ⟨hn, he⟩
-    have hlo := (floor_threshold n k hn).mp (le_of_eq he.symm)
-    have hhi : ¬ L (k + 1) ≤ n := by
-      intro h
-      have := (floor_threshold n (k + 1) hn).mpr h
-      rw [he] at this
-      omega
-    exact ⟨hlo, by omega⟩
-  · rintro ⟨hlo, hhi⟩
-    have hn : 1 ≤ n := by unfold L at hlo; omega
-    have h₁ := (floor_threshold n k hn).mpr hlo
-    have h₂ : ¬ ((k + 1 : ℕ) : ℤ) ≤ a n := by
-      intro h
-      have := (floor_threshold n (k + 1) hn).mp h
-      omega
-    exact ⟨hn, by omega⟩
-
-lemma multiplicity_eq (k : ℕ) : OMA.S_oeis_a166872.multiplicity k = L (k + 1) - L k := by
-  have he : {n : ℕ | 1 ≤ n ∧ a n = (k : ℤ)} =
-      (↑(Finset.Ico (L k) (L (k + 1))) : Set ℕ) := by
-    ext n
-    simpa only [Set.mem_ofPred_eq, Finset.mem_coe, Finset.mem_Ico] using value_interval n k
-  unfold OMA.S_oeis_a166872.multiplicity
-  simp_all
-
-lemma multiplicity_three (k : ℕ) :
-    OMA.S_oeis_a166872.multiplicity k = 3 ↔ s (k + 1) = s k + 1 := by
-  rw [multiplicity_eq]
-  unfold L
-  have := s_mono (show k ≤ k + 1 by omega)
-  omega
-
-def b (j : ℕ) : ℕ :=
-  if j = 0 then 1 else if j = 1 then 2 else ((j + 7) ^ 2 - 1) / 16
-
-lemma b_formula (j : ℕ) (hj : 2 ≤ j) : b j = ((j + 7) ^ 2 - 1) / 16 := by
-  simp [b, show j ≠ 0 by omega, show j ≠ 1 by omega]
-
-lemma bucket (m k : ℕ) (hm : 1 ≤ m) :
-    (m ^ 2 - 1) / 16 = k ↔ 16 * k < m ^ 2 ∧ m ^ 2 ≤ 16 * (k + 1) := by
-  have : 1 ≤ m ^ 2 := by nlinarith
-  omega
-
-lemma large_three (k : ℕ) (hk : 4 ≤ k) :
-    s (k + 1) = s k + 1 ↔ ∃ m : ℕ, 9 ≤ m ∧ (m ^ 2 - 1) / 16 = k := by
-  constructor
-  · intro h
-    have hs8 : 8 ≤ s k := Nat.le_sqrt'.mpr (by omega)
-    refine ⟨s (k + 1), by omega, (bucket _ _ (by omega)).mpr ?_⟩
-    exact ⟨by rw [h]; exact s_sq_next k, s_sq (k + 1)⟩
-  · rintro ⟨m, hm, he⟩
-    obtain ⟨hlo, hhi⟩ := (bucket m k (by omega)).mp he
-    have hm1 : m - 1 + 1 = m := by omega
-    have h₁ : s k = m - 1 := by
-      apply Eq.symm
-      apply Nat.eq_sqrt'.mpr
-      constructor
-      · nlinarith
-      · simpa only [hm1] using hlo
-    have h₂ : s (k + 1) = m := by
-      apply Eq.symm
-      apply Nat.eq_sqrt'.mpr
-      exact ⟨hhi, by nlinarith⟩
-    omega
-
-lemma three_characterization (k : ℕ) : OMA.S_oeis_a166872.multiplicity k = 3 ↔
-    k = 1 ∨ k = 2 ∨ ∃ m : ℕ, 9 ≤ m ∧ (m ^ 2 - 1) / 16 = k := by
-  rw [multiplicity_three]
-  by_cases hk : 4 ≤ k
-  · rw [large_three k hk]
-    grind
-  · have hnone : ¬ ∃ m : ℕ, 9 ≤ m ∧ (m ^ 2 - 1) / 16 = k := by
-      rintro ⟨m, hm, he⟩
-      have hb := ((bucket m k (by omega)).mp he).2
-      nlinarith
-    simp only [hnone, or_false]
-    interval_cases k <;> decide +kernel
-
-lemma b_range (k : ℕ) : (∃ j, b j = k) ↔
-    k = 1 ∨ k = 2 ∨ ∃ m : ℕ, 9 ≤ m ∧ (m ^ 2 - 1) / 16 = k := by
-  constructor
-  · rintro ⟨j, hj⟩
-    by_cases h₀ : j = 0
-    · aesop
-    by_cases h₁ : j = 1
-    · aesop
-    exact Or.inr (Or.inr ⟨j + 7, by omega, by rwa [b_formula j (by omega)] at hj⟩)
-  · rintro (rfl | rfl | ⟨m, hm, he⟩)
-    · exact ⟨0, by norm_num [b]⟩
-    · exact ⟨1, by norm_num [b]⟩
-    refine ⟨m - 7, ?_⟩
-    rw [b_formula _ (by omega), Nat.sub_add_cancel (by omega)]
-    exact he
-
-lemma b_strict : StrictMono b := by
-  apply strictMono_nat_of_lt_succ
-  intro j
-  by_cases h₀ : j = 0
-  · subst j; norm_num [b]
-  by_cases h₁ : j = 1
-  · subst j; norm_num [b]
-  have hj : 2 ≤ j := by omega
-  rw [b_formula j hj, b_formula (j + 1) (by omega)]
-  have hsq : (j + 7) ^ 2 + 16 ≤ (j + 1 + 7) ^ 2 := by nlinarith
-  have hpos : 1 ≤ (j + 7) ^ 2 := by nlinarith
-  omega
-
-lemma b_shift (j : ℕ) (hj : 2 ≤ j) : b (j + 8) = b j + j + 11 := by
-  rw [b_formula (j + 8) (by omega), b_formula j hj]
-  have hpos : 1 ≤ (j + 7) ^ 2 := by nlinarith
-  have hpoly : (j + 8 + 7) ^ 2 - 1 = (j + 7) ^ 2 - 1 + (j + 11) * 16 := by grind
-  omega
-
-lemma b_recurrence (j : ℕ) (hj : 2 ≤ j) :
-    (b (j + 10) : ℤ) - 2 * b (j + 9) + b (j + 8) - b (j + 2) +
-      2 * b (j + 1) - b j = 0 := by
-  have h₀ := congrArg (fun n : ℕ => (n : ℤ)) (b_shift j hj)
-  have h₁ := congrArg (fun n : ℕ => (n : ℤ)) (b_shift (j + 1) (by omega))
-  have h₂ := congrArg (fun n : ℕ => (n : ℤ)) (b_shift (j + 2) (by omega))
-  push_cast at h₀ h₁ h₂
-  norm_num [Nat.add_assoc] at h₀ h₁ h₂
-  omega
-
-lemma coeff_mul_X (p : PowerSeries ℤ) (n : ℕ) :
-    PowerSeries.coeff n (p * PowerSeries.X) =
-      if 1 ≤ n then PowerSeries.coeff (n - 1) p else 0 := by
-  simpa only [pow_one] using PowerSeries.coeff_mul_X_pow' p 1 n
-
-lemma generating_function :
-    PowerSeries.mk (fun j => (b j : ℤ)) *
-        (1 - 2 * PowerSeries.X + PowerSeries.X ^ 2 - PowerSeries.X ^ 8 +
-          2 * PowerSeries.X ^ 9 - PowerSeries.X ^ 10) =
-      (1 + 2 * PowerSeries.X ^ 2 - 2 * PowerSeries.X ^ 3 + PowerSeries.X ^ 6 -
-        PowerSeries.X ^ 8 - PowerSeries.X ^ 9 + PowerSeries.X ^ 11 : PowerSeries ℤ) := by
-  apply PowerSeries.ext
-  intro n
-  simp only [two_mul, mul_sub, mul_add, mul_one, map_add, map_sub,
-    coeff_mul_X, PowerSeries.coeff_mul_X_pow', PowerSeries.coeff_mk,
-    PowerSeries.coeff_X_pow, PowerSeries.coeff_one]
-  by_cases hn : n < 12
-  · interval_cases n <;> norm_num [b]
-  · have hrec := b_recurrence (n - 10) (by omega)
-    have h₀ : n - 10 + 10 = n := by omega
-    have h₁ : n - 10 + 9 = n - 1 := by omega
-    have h₂ : n - 10 + 8 = n - 2 := by omega
-    have h₃ : n - 10 + 2 = n - 8 := by omega
-    have h₄ : n - 10 + 1 = n - 9 := by omega
-    rw [h₀, h₁, h₂, h₃, h₄] at hrec
-    simp (disch := omega) only [if_pos, if_neg]
-    omega
-
-end OMA.A166872Proof
+private def b : ℕ → ℕ
+  | 0 => 1
+  | 1 => 2
+  | j => ((j + 7) ^ 2 - 1) / 16
 
 theorem OMA.solution : type_of% @OMA.S_oeis_a166872.main := by
-  refine ⟨OMA.A166872Proof.b, OMA.A166872Proof.b_strict, ?_, OMA.A166872Proof.generating_function⟩
-  intro k
-  rw [OMA.A166872Proof.b_range, OMA.A166872Proof.three_characterization]
+  let s (k : ℕ) := Nat.sqrt (16 * k)
+  let L (k : ℕ) := 2 * k + s k + 1
+  have hL (n k : ℕ) (hn : 1 ≤ n) : (k : ℤ) ≤ a n ↔ L k ≤ n := by
+    rw [a, Int.le_floor, Int.cast_natCast]
+    have hr := Real.sq_sqrt (show (0 : ℝ) ≤ 17 / 4 + 2 * n by positivity)
+    have hp := Real.sqrt_nonneg (17 / 4 + 2 * (n : ℝ))
+    have hs : (s k : ℝ) ^ 2 ≤ 16 * k := by exact_mod_cast Nat.sqrt_le' (16 * k)
+    have ht : 16 * (k : ℝ) + 1 ≤ (s k + 1 : ℝ) ^ 2 := by
+      exact_mod_cast (show 16 * k + 1 ≤ (s k + 1) ^ 2 from Nat.lt_succ_sqrt' (16 * k))
+    have hn' : (1 : ℝ) ≤ n := by exact_mod_cast hn
+    have hk' : (0 : ℝ) ≤ k := by positivity
+    have hz : (0 : ℝ) ≤ s k := by positivity
+    constructor
+    · intro h
+      have h1 : 17 / 4 + 2 * (n : ℝ) ≤ (n / 2 + 2 - k) ^ 2 := by nlinarith
+      have h2 : (2 : ℝ) < Real.sqrt (17 / 4 + 2 * n) := by nlinarith
+      have hlt : (s k : ℝ) + 2 * k < n := by nlinarith
+      have : s k + 2 * k < n := by exact_mod_cast hlt
+      dsimp [L]; omega
+    · intro h
+      have h' : (2 * k + s k + 1 : ℝ) ≤ n := by exact_mod_cast h
+      have hsq : (s k + 1 : ℝ) ^ 2 ≤ ((n : ℝ) - 2 * k) ^ 2 := by nlinarith
+      by_contra hc
+      have hc' := not_le.mp hc
+      have : ((n : ℝ) / 2 + 2 - k) ^ 2 < 17 / 4 + 2 * n := by nlinarith
+      linarith
+  have hmult (k : ℕ) : S_oeis_a166872.multiplicity k = L (k + 1) - L k := by
+    have he : {n : ℕ | 1 ≤ n ∧ a n = (k : ℤ)} = (Finset.Ico (L k) (L (k + 1)) : Set ℕ) := by
+      ext n; simp only [Set.mem_ofPred_eq, Finset.mem_coe, Finset.mem_Ico]
+      constructor
+      · rintro ⟨hn, ha⟩
+        exact ⟨(hL n k hn).1 (by omega), not_le.1 fun h => by have := (hL n (k + 1) hn).2 h; omega⟩
+      · rintro ⟨h1, h2⟩
+        have hn : 1 ≤ n := by dsimp [L] at h1; omega
+        have := (hL n k hn).2 h1
+        have := mt (hL n (k + 1) hn).1 (not_le.2 h2)
+        exact ⟨hn, by omega⟩
+    rw [S_oeis_a166872.multiplicity, he, Set.ncard_coe_finset, Nat.card_Ico]
+  have hb2 (j : ℕ) (hj : 2 ≤ j) : b j = ((j + 7) ^ 2 - 1) / 16 := by
+    rcases j with _ | _ | j <;> [omega; omega; rfl]
+  refine ⟨b, strictMono_nat_of_lt_succ fun j => ?_, fun k => ?_, ?_⟩
+  · rcases j with _ | _ | j
+    · decide
+    · decide
+    · rw [hb2 _ (by omega), hb2 _ (by omega)]
+      have h1 : (j + 1 + 1 + 1 + 7) ^ 2 = (j + 1 + 1 + 7) ^ 2 + 2 * j + 19 := by ring
+      have h2 : 1 ≤ (j + 1 + 1 + 7) ^ 2 := by nlinarith
+      omega
+  · rw [hmult]
+    have hmono : s k ≤ s (k + 1) := Nat.sqrt_le_sqrt (by omega)
+    have h3 : L (k + 1) - L k = 3 ↔ s (k + 1) = s k + 1 := by dsimp [L]; omega
+    rw [h3]
+    by_cases hk : k < 4
+    · constructor
+      · rintro ⟨j, hj⟩
+        rcases j with _ | _ | j
+        · rw [← hj]; decide +kernel
+        · rw [← hj]; decide +kernel
+        · rw [hb2 _ (by omega)] at hj
+          have : 81 ≤ (j + 1 + 1 + 7) ^ 2 := Nat.pow_le_pow_left (by omega : 9 ≤ _) 2
+          omega
+      · interval_cases k
+        · intro h; exact absurd h (by decide +kernel)
+        · intro _; exact ⟨0, rfl⟩
+        · intro _; exact ⟨1, rfl⟩
+        · intro h; exact absurd h (by decide +kernel)
+    · constructor
+      · rintro ⟨j, hj⟩
+        rcases j with _ | _ | j
+        · simp [b] at hj; omega
+        · simp [b] at hj; omega
+        · rw [hb2 _ (by omega)] at hj
+          set m := j + 1 + 1 + 7
+          have hm9 : 9 ≤ m := by omega
+          have hm : 1 ≤ m ^ 2 := Nat.one_le_pow 2 m (by omega)
+          have hlo : (m - 1) ^ 2 ≤ 16 * k := by
+            have : m ^ 2 + 1 = (m - 1) ^ 2 + 2 * m := by zify [show 1 ≤ m by omega]; ring
+            omega
+          have hhi : 16 * (k + 1) < (m + 1) ^ 2 := by
+            have : (m + 1) ^ 2 = m ^ 2 + 2 * m + 1 := by ring
+            omega
+          have h1 : s k = m - 1 := (Nat.eq_sqrt'.mpr ⟨hlo, by
+            rw [show m - 1 + 1 = m by omega]; omega⟩).symm
+          have h2 : s (k + 1) = m := (Nat.eq_sqrt'.mpr ⟨by omega, hhi⟩).symm
+          omega
+      · intro h
+        have hs8 : 8 ≤ s k := Nat.le_sqrt'.mpr (by omega)
+        refine ⟨s (k + 1) - 7, ?_⟩
+        rw [hb2 _ (by omega), show s (k + 1) - 7 + 7 = s (k + 1) by omega]
+        have h1 : s (k + 1) ^ 2 ≤ 16 * (k + 1) := Nat.sqrt_le' (16 * (k + 1))
+        have h2 : 16 * k < (s k + 1) ^ 2 := Nat.lt_succ_sqrt' (16 * k)
+        rw [← h] at h2
+        have h3 : 1 ≤ s (k + 1) ^ 2 := by nlinarith
+        omega
+  · ext n
+    simp only [two_mul, mul_sub, mul_add, mul_one, map_add, map_sub,
+      show ∀ f : PowerSeries ℤ, f * X = f * X ^ 1 from fun _ => by rw [pow_one],
+      coeff_mul_X_pow', coeff_mk, coeff_X_pow, coeff_one]
+    by_cases hn : n < 12
+    · interval_cases n <;> norm_num [b]
+    · obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' (by omega : 12 ≤ n)
+      simp (disch := omega) only [if_pos, if_neg, Nat.add_sub_assoc, Nat.reduceSub]
+      have hsh (j : ℕ) (hj : 2 ≤ j) : b (j + 8) = b j + j + 11 := by
+        rw [hb2 _ (by omega), hb2 _ hj]
+        have : 1 ≤ (j + 7) ^ 2 := by nlinarith
+        have : (j + 8 + 7) ^ 2 - 1 = (j + 7) ^ 2 - 1 + (j + 11) * 16 := by grind
+        omega
+      have h1 := hsh (k + 2) (by omega)
+      have h2 := hsh (k + 3) (by omega)
+      have h3 := hsh (k + 4) (by omega)
+      simp only [Nat.add_assoc, Nat.reduceAdd] at h1 h2 h3
+      omega
